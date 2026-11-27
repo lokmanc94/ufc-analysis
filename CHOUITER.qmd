@@ -1,0 +1,303 @@
+---
+title: "Analyse statistique sur l'UFC"
+author: "CHOUITER Lokman"
+date: 16 Octobre 2026
+lang: fr
+format:
+  html:
+    code-fold: true
+    code-summary: "Afficher le code"
+    code-tools: true
+    toc: true
+    toc-title: "Sommaire"
+    number-sections: false
+    theme: cosmo
+    embed-resources: true
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# **Introduction**
+
+Ce projet vise à analyser les caractéristiques des combats de l'UFC à partir d'une base de données de 8 736 combats.
+
+Nous étudions notamment les méthodes de victoire, les catégories de poids, l'évolution du nombre de combats et les performances des combattants.
+
+# **Présentation des données**
+
+```{r}
+library(tidyverse)
+ufc <- read.csv("ufc_fights.csv")
+```
+
+| **variable** | **class** | **description** |
+|------------------------|------------------------|------------------------|
+| fight_url | character | URL for the fight details page on <http://ufcstats.com/> |
+| event_name | character | Event Name |
+| date | date | Date of the UFC event. |
+| location | character | Event location, usually formatted as city and country or city and state. |
+| f1_name | character | Name of the first listed fighter. |
+| f1_result | character | Result for the first listed fighter, typically "W" for win or "L" for loss. Missing for scheduled or incomplete bouts. |
+| f2_name | character | Name of the second listed fighter. |
+| f2_result | character | Result for the second listed fighter, typically "W" for win or "L" for loss. Missing for scheduled or incomplete bouts. |
+| weight_class | character | Weight class or bout category, such as "Bantamweight Bout" or "Heavyweight Bout". |
+| method | character | Method of victory, such as "Decision - Unanimous", "KO/TKO", or "Submission". Missing for scheduled or incomplete bouts. |
+| round | double | Round in which the fight ended. Missing for scheduled or incomplete bouts. |
+| time | Period | Time elapsed in the final round when the fight ended. Missing for scheduled or incomplete bouts. |
+| time_format | character | Scheduled fight format, such as "3 Rnd (5-5-5)" or "5 Rnd (5-5-5-5-5)". |
+| referee | character | Name of the referee. Missing for scheduled or incomplete bouts. |
+| judging_details | character | Judges' score card details; If fight ends with a KO, TKO or Submission, details are provided |
+
+## Quel est la methode de victoire la plus fréquente a l'UFC ?
+
+On répertorie ici toutes les methodes de victoire de notre base puis on calcule combien chacune en dispose.
+
+```{r}
+ufc %>%
+  count(method, sort = TRUE) %>%
+  ggplot(aes(x = n, y = reorder(method, n)))+
+  geom_col( orientation = "y") +
+  labs(
+    title = "Répartition des méthodes de victoire à l'UFC",
+    y = "Méthode de victoire",
+    x = "Nombre de combats"
+  )
+
+```
+
+On voit ici que la methode de victoire la plus représentée dans notre base de données est celle par décision unanime avec un peu plus de 3000 combats, vient en deuxieme la victoire par KO/TKO avec plus de 2500 combats.
+
+Plus d'un tiers des combats de notre base se finisse par décision unanime cad que les combats dure jusqu'a la fin.
+
+## A quel round les combats UFC se terminent ils le plus souvent ?
+
+A l'UFC les combats se deroulent en round de 5 min, 3 round pour un combat ordinaire et 5 round si c'est un combat pour la ceinture.
+
+```{r}
+ufc %>%
+  count(round,sort = TRUE) %>%
+  ggplot(aes(x = factor(round), y = n)) +
+  geom_col() +
+  labs(
+    title = "Répartition des combats UFC selon le round final",
+    x = "Round",
+    y = "Nombre de combats"
+  )
+```
+
+Ici on voit que les combats se finissent en majorité au round 3eme round, sur les 8736 combats de notre base 94,6% sont ordinaire et 5,4 % pour le titre.
+
+## La méthode de victoire depend t-elle de la catégorie de poids des combattants ?
+
+```{r}
+comparaison <- ufc %>%
+  filter(weight_class %in% c(
+    "Lightweight Bout",
+    "Middleweight Bout",
+    "Heavyweight Bout"
+  )) %>%
+  mutate(
+    victoire = if_else(method == "KO/TKO", "KO/TKO", "Autre")
+  )
+
+tableau <- table(comparaison$weight_class, comparaison$victoire)
+
+tableau
+
+test <- chisq.test(tableau)
+
+test
+```
+
+Le test du khi-deux met en évidence une association statistiquement significative entre la catégorie de poids et la méthode de victoire (p-value \< 2,2 × 10⁻¹⁶). Nous rejetons donc l'hypothèse d'indépendance. Les proportions de KO/TKO diffèrent significativement entre les catégories Lightweight, Middleweight et Heavyweight. Ce résultat ne permet toutefois pas d'établir une relation causale, ce test demontre seulement une association statistique. D'autres facteurs comme la puissance de frappe, le type de combattant ne sont pas prit en compte dans ce test.
+
+## La proportion de combats finissant par KO/TKO varient elle selon les categories de poids ?
+
+Le test du khi-deux réalisé précédemment a mis en évidence une association statistiquement significative entre la catégorie de poids et les victoires par KO/TKO.
+
+Nous allons maintenant approfondir ce résultat en comparant les proportions de KO/TKO dans trois catégories : Lightweight, Middleweight et Heavyweight. L'objectif est d'identifier les catégories dans lesquelles les KO/TKO sont les plus fréquents.
+
+```{r}
+ufc %>%
+  filter(weight_class == "Lightweight Bout" |
+           weight_class == "Middleweight Bout" |
+           weight_class == "Heavyweight Bout") %>%
+  mutate(ko_tko = method == "KO/TKO")%>%
+  count(weight_class, ko_tko)%>%
+  group_by(weight_class)%>%
+  mutate(pourcentage = round(n / sum(n) * 100 , 1)) %>%
+  filter(ko_tko == TRUE) %>%
+  ggplot(aes(x = weight_class, y = pourcentage)) +
+  geom_col() +
+  labs(
+    title = "Proportion de KO/TKO selon la catégorie de poids",
+    x = "Catégorie de poids",
+    y = "Pourcentage de KO/TKO"
+  )
+```
+
+Plus de la moitié des combats en categorie poids lourd se finissent par KO/TKO, plus la categorie de poids est importante plus le nombre de KO/TKO augmente lui aussi.
+
+## A quels rounds les KO/TKO surviennent ils le plus fréquemment ?
+
+```{r}
+ufc %>%
+  filter(method == "KO/TKO") %>%
+  count(round, sort = TRUE) %>%
+  ggplot(aes(x = factor(round), y = n)) +
+  geom_col() +
+  labs(
+    title = "Répartition des KO/TKO selon le round",
+    x = "Round" , 
+    y = "Nombre de KO/TKO"
+  )
+```
+
+Les résultats montrent que les KO/TKO surviennent principalement au premier round, avec 1 498 combats, contre 808 au deuxième et 394 au troisième.
+
+Cette analyse nous montre que les KO/TKO surviennent principalement au debut du combat lorsque les combattants sont frais et en pleine possesion de la force.
+
+## Comment le nombre de combat UFC a t-il évolué au fil des années ?
+
+```{r}
+ufc %>%
+  mutate(annee = as.numeric(substr(date, 1, 4))) %>%
+  count(annee) %>%
+  ggplot(aes(x = annee, y = n)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    title = "Évolution du nombre de combats UFC par année",
+    x = "Année",
+    y = "Nombre de combats"
+  )
+
+```
+
+Le graphique montre une augmentation du nombre de combats UFC au fil des années, ce qui reflète le développement de l'organisation et de son activité.
+
+Dans notre base, l'année 2025 atteint environ 522 combats, soit l'un des niveaux les plus élevés observés.
+
+La baisse en 2026 doit être interprétée avec prudence, car notre base ne couvre que les premiers mois de cette année. On ne peut donc pas prendre en compte 2026 dans notre analyse.
+
+## Les combats pour un titre se terminent t-il plus souvent par décisions que les combats ordinaires ?
+
+```{r}
+ufc %>%
+  mutate(
+    titre = str_detect(weight_class, "Title"),
+    decision = str_detect(method, "Decision")
+  ) %>%
+  count(titre, decision) %>%
+  group_by(titre) %>%
+  mutate(pourcentage = round(n / sum(n) * 100, 1)) %>%
+  filter(decision == TRUE) %>%
+  ggplot(aes(x = factor(titre), y = pourcentage)) +
+  geom_col(fill = "steelblue") +
+  labs(
+    title = "Proportion de décisions selon le type de combat",
+    x = "Combat pour un titre",
+    y = "Pourcentage de décisions"
+  ) +
+  theme_minimal()
+```
+
+Ici on voit que les combats pour le titre ne se terminent pas plus fréquemment par décision dans notre base.
+
+Environ 41 % des combats pour le titre se terminent par décision, contre 47 % des combats ordinaires.
+
+Cette différence peut notamment s'expliquer par les caractéristiques des combattants et des affrontements. Il faut également tenir compte du fait que les combats pour le titre sont généralement prévus en cinq rounds, contre trois pour la plupart des combats ordinaires.
+
+## Quels sont les 10 combattants ayant remporté le plus de victoire a l'UFC ?
+
+```{r}
+vainqueurs1 <- ufc %>%
+  filter(f1_result == "W") %>%
+  select(f1_name) %>%
+  rename(combattant = f1_name)
+
+vainqueurs2 <- ufc %>%
+  filter(f2_result == "W") %>%
+  select(f2_name) %>%
+  rename(combattant = f2_name)
+
+bind_rows(vainqueurs1, vainqueurs2) %>%
+  count(combattant, sort = TRUE) %>%
+  slice_head(n = 10) %>%
+  ggplot(aes(x = n, y = reorder(combattant, n))) +
+  geom_col(fill = "brown") +
+  labs(
+    title = "Top 10 des combattants avec le plus de victoires à l'UFC",
+    x = "Nombre de victoires",
+    y = "Combattants"
+  ) +
+  theme_minimal()
+```
+
+Ce classement permet d'identifier les dix combattants ayant enregistré le plus grand nombre de victoires dans notre base de données.
+
+Il nous montrent les combattants les plus présents parmi les vainqueurs recensés, mais le nombre total de victoires ne suffit pas à mesurer leur niveau de performance.
+
+En effet, un combattant ayant disputé davantage de combats peut accumuler plus de victoires. Il serait donc interessant de compléter cette analyse par un taux de victoire.
+
+Enfin, ce classement concerne uniquement les combats présents dans notre base et ne correspond pas nécessairement aux records officiels de l'UFC.
+
+## Quels sont les 10 lieux ayant acceuillis le plus d'événements UFC ?
+
+```{r}
+ufc %>%
+  distinct(event_name, location) %>%
+  count(location, sort = TRUE) %>%
+  slice_head(n = 10) %>%
+  ggplot(aes(x = n, y = reorder(location, n))) +
+  geom_col(fill = "steelblue") +
+  labs(
+    title = "Top 10 des lieux ayant accueilli le plus d'événements UFC",
+    x = "Nombre d'événements",
+    y = "Lieu"
+  ) +
+  theme_minimal()
+```
+
+Les lieux qui ont accuillis le plus d'événements UFC sont à Las Vegas avec plus de 250 combats de notre base. Vient ensuite Abu Dhabi avec une dizaine.
+
+## Quels combattant detiennent le plus grand nombre de victoire par KO/TKO, soumission et décision ?
+
+Ici on analyse quel combattant detient le plus grand nombre de victoire pour 3 categories KO/TKO, Soumission et Décision unanime qui sont les 3 finish les plus récurrents a l'UFC, j'ai limiter a ces 3 finish pour pas encombrer trop le plot et le rendre difficilement lisible.
+
+```{r}
+v1 <- ufc %>%
+  filter(f1_result == "W") %>%
+  select(f1_name, method) %>%
+  rename(combattant = f1_name)
+
+v2 <- ufc %>%
+  filter(f2_result == "W") %>%
+  select(f2_name, method) %>%
+  rename(combattant = f2_name)
+
+victoires <- bind_rows(v1, v2)
+
+victoires %>%
+  filter(method %in% c("KO/TKO", "Submission", "Decision - Unanimous")) %>%
+  count(method, combattant) %>%
+  group_by(method) %>%
+  filter(n == max(n)) %>%
+  ggplot(aes(x = n, y = reorder(combattant, n), fill = method)) +
+  geom_col(width = 0.6) +
+  labs(
+    title = "Recordmen de victoires par méthode à l'UFC",
+    x = "Nombre de victoires",
+    y = "Combattant",
+      fill = "Méthode de victoire"
+  ) +
+  theme_minimal()
+```
+
+On voit que c'est Charles Oliveira qui detient le plus grand nombre de victoire en soumission puis vient Derrick Lewis un Heavyweight en KO/TKO et Merab Dvalishvili un poids coqs (Bantamweight) qui a le plus grand nombre de victoire par décision.
+
+::: {style="text-align: center;"}
+**Merci pour votre attention !**
+:::
